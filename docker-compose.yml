@@ -1,0 +1,26 @@
+version: "3.8"
+services:
+  web:
+    build: .
+    container_name: anonchat_web
+    environment:
+      - DATABASE_URL=postgresql://postgres:postgres@db:5432/chatdb
+    depends_on:
+      - db
+    ports:
+      - "8000:8000"   # <- exposé sur l'hôte pour Nginx
+    restart: unless-stopped
+
+  db:
+    image: postgres:15
+    container_name: anonchat_db
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=chatdb
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    restart: unless-stopped
+
+volumes:
+  pgdata:

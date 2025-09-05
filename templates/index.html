@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Anon Chat — E2E</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="stylesheet" href="/static/style.css">
+  <script defer src="/static/chat.js"></script>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">🔒 Anon Chat</div>
+      <div class="controls">
+        <input id="server" placeholder="https://ton-domaine" value="">
+        <input id="username" placeholder="Ton pseudo">
+        <input id="passphrase" placeholder="Passphrase (optionnel)">
+        <button id="btn-gen" class="btn">Générer & Register</button>
+        <button id="btn-refresh" class="btn ghost">Rafraîchir</button>
+      </div>
+    </header>
+
+    <main class="content">
+      <section class="left pane card">
+        <div class="row">
+          <label>Destinataire</label>
+          <select id="to" class="full"></select>
+        </div>
+        <div class="row">
+          <label>Message</label>
+          <textarea id="msg" rows="4" placeholder="Écris ton message..."></textarea>
+        </div>
+        <div class="row actions">
+          <button id="btn-send" class="btn">Envoyer</button>
+          <button id="btn-poll" class="btn ghost">Récupérer</button>
+          <button id="btn-autopoll" class="btn ghost">Auto-poll ON</button>
+        </div>
+
+        <div class="card logs">
+          <h3>Messages / Logs</h3>
+          <pre id="out" class="outbox"></pre>
+        </div>
+      </section>
+
+      <aside class="right pane card">
+        <div class="card small">
+          <h4>Utilisateurs</h4>
+          <ul id="usersList" class="users"></ul>
+        </div>
+        <div class="card small">
+          <h4>Clés</h4>
+          <button id="btn-export" class="btn">Exporter clé publique</button>
+          <small class="muted block">Clés privées chiffrées localement (IndexedDB + passphrase si fournie).</small>
+        </div>
+      </aside>
+    </main>
+
+    <footer class="bottom">
+      Serveur aveugle : il ne voit que des blobs chiffrés (E2E).
+    </footer>
+  </div>
+
+  <script>
+    // auto valeur server
+    const svr = document.getElementById("server");
+    if (!svr.value) svr.value = location.origin;
+
+    const OUT = document.getElementById("out");
+    const log = (s)=>{ OUT.textContent += s + "\n"; OUT.scrollTop = OUT.scrollHeight; };
+
+    async function refreshUsers(){
+      try{
+        const srv = document.getElementById("server").value.trim().replace(/\/$/,"");
+        const map = await E2EChat.fetchUsers(srv);
+        const usersList = document.getElementById("usersList");
+        const sel = document.getElementById("to");
+        usersList.innerHTML = ""; sel.innerHTML = "";
+        Object.keys(map).forEach(u=>{
+          const li=document.createElement("li"); li.textContent=u; usersList.appendChild(li);
+          const opt=document.createElement("option"); opt.value=u; opt.text=u; sel.appendChild(opt);
+        });
+        log("Utilisateurs mis à jour.");
+      }catch(e){ log("Erreur refresh: "+e); }
+    }
+
+    document.getElementById("btn-gen").onclick = async ()=>{
+      const srv = document.getElementById("server").value.trim().replace(/\/$/,"");
+      const user = document.getElementById("username").value.trim();
+      const pass = document.getElementById("passphrase").value || null;
+      if(!user) return alert("Choisis un pseudo.");
+      try{
+        await E2EChat.generateAndRegister(srv, user, pass);
+        log("✔ Clés générées & inscrit");
+        refreshUsers();
+      }catch(e){ log("Erreur gen/register: "+e); }
+    };
+
+    document.getElementById("btn-refresh").onclick = refreshUsers;
+
+    document.getElementById("btn-send").onclick = async ()=>{
+      const srv = document.getElementById("server").value.trim().replace(/\/$/,"");
+      const from = document.getElementById("username").value.trim();
+      const to = document.getElementById("to").value;
+      const msg = document.getElementById("msg").value;
+      const pass = document.getElementById("passphrase").value || null;
+      if(!from || !to || !msg) return alert("Remplis pseudo/destinataire/message.");
+      try{
+        await E2EChat.sendMessage(srv, from, to, msg, pass);
+        log(`→ ${to}: ${msg}`);
+        document.getElementById("msg").value="";
+      }catch(e){ log("Erreur send: "+e); }
+    };
+
+    document.getElementById("btn-poll").onclick = async ()=>{
+      const srv = document.getElementById("server").value.trim().replace(/\/$/,"");
+      const user = document.getElementById("username").value.trim();
+      const pass = document.getElementById("passphrase").value || null;
+      try{
+        const n = await E2EChat.pollInbox(srv, user, (t)=>log(t), pass);
+        log("Inbox: "+n+" message(s).");
+      }catch(e){ log("Erreur poll: "+e); }
+    };
+
+    let auto = false;
+    document.getElementById("btn-autopoll").onclick = ()=>{
+      auto = !auto;
+      document.getElementById("btn-autopoll").textContent = auto ? "Auto-poll OFF" : "Auto-poll ON";
+      if(auto){
+        (async function loop(){
+          while(auto){
+            try{
+              const srv = document.getElementById("server").value.trim().replace(/\/$/,"");
+              const user = document.getElementById("username").value.trim();
+              const pass = document.getElementById("passphrase").value || null;
+              await E2EChat.pollInbox(srv, user, (t)=>log(t), pass);
+            }catch(e){ log("Auto-poll err: "+e); }
+            await new Promise(r=>setTimeout(r, 3000));
+          }
+        })();
+      }
+    };
+
+    document.getElementById("btn-export").onclick = async ()=>{
+      try{
+        const pem = await E2EChat.exportPublicKeyPEM();
+        const blob = new Blob([pem], {type:"application/x-pem-file"});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href=url; a.download="public_key.pem"; a.click();
+        URL.revokeObjectURL(url);
+        log("Clé publique exportée.");
+      }catch(e){ log("Export err: "+e); }
+    };
+
+    refreshUsers().catch(()=>{});
+  </script>
+</body>
+</html>
